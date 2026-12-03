@@ -9,6 +9,8 @@ import {
     getTrustedCwd,
     getToolCandidates,
     resolveAllTrustedTools,
+    setPinnedEnv,
+    withTrustedShellEnv,
     resolveTrustedTool,
     notFoundMessage,
     validateLookupResult,
@@ -64,12 +66,13 @@ export function withCommonCliPath(env: NodeJS.ProcessEnv = process.env): NodeJS.
         .filter(Boolean)
         .join(path.delimiter);
 
-    return {
-        ...env,
-        PATH: combinedPath,
-        // Defence in depth: stop Windows child tools from searching cwd for executables.
-        ...(isWindows ? { NoDefaultCurrentDirectoryInExePath: '1' } : {})
-    };
+    // setPinnedEnv drops case variants (Windows spells PATH as "Path"), so only one PATH reaches the child.
+    const withPath = setPinnedEnv(env, 'PATH', combinedPath);
+    // Defence in depth: stop Windows child tools from searching cwd for executables, and pin ComSpec
+    // so PowerShell/cmd never pick an attacker-selected interpreter to run .cmd wrappers.
+    return isWindows
+        ? withTrustedShellEnv(setPinnedEnv(withPath, 'NoDefaultCurrentDirectoryInExePath', '1'))
+        : withPath;
 }
 
 /**
@@ -152,12 +155,11 @@ export async function runPowerShell(
     // Pass the already-validated Azure CLI path to the script as DATA so scripts never
     // search PATH for az (MTGINGEST-5916). Caller-supplied env is data too (see #13).
     const azPath = await resolveAzCliPath();
-    const childEnv: NodeJS.ProcessEnv = {
-        ...withCommonCliPath(),
-        ...(options?.env ?? {}),
+    // Re-pin after merging caller env, which could otherwise reintroduce ComSpec / TPC_AZ_CLI in any letter case.
+    const childEnv: NodeJS.ProcessEnv = withTrustedShellEnv(
         // Always set (empty when unresolved) so an inherited or caller-supplied value can never reach the script.
-        TPC_AZ_CLI: azPath ?? ''
-    };
+        setPinnedEnv({ ...withCommonCliPath(), ...(options?.env ?? {}) }, 'TPC_AZ_CLI', azPath ?? '')
+    );
 
     let lastError: unknown;
     for (const executable of executables) {

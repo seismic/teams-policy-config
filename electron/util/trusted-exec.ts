@@ -287,3 +287,28 @@ export function isCmdSafePath(p: string): boolean {
 export function getTrustedShell(ctx: ResolveContext = defaultContext()): string | false {
     return ctx.platform === 'win32' ? nodePath.win32.join(winRoots(ctx.env, ctx.homedir).systemRoot, 'System32', 'cmd.exe') : false;
 }
+
+/**
+ * Returns a copy of `env` with every case variant of `name` removed and `name` set to `value`.
+ * Windows environment names are case-insensitive but a plain object copy of process.env is not,
+ * so an inherited or caller-supplied "comspec"/"COMSPEC"/"Path" would otherwise sit beside the
+ * pinned value and may win in the child's environment block.
+ */
+export function setPinnedEnv(env: NodeJS.ProcessEnv, name: string, value: string): NodeJS.ProcessEnv {
+    const lower = name.toLowerCase();
+    const out: NodeJS.ProcessEnv = {};
+    for (const key of Object.keys(env)) {
+        if (key.toLowerCase() !== lower) out[key] = env[key];
+    }
+    out[name] = value;
+    return out;
+}
+
+/**
+ * On Windows, pins ComSpec to the fixed System32\cmd.exe (PowerShell and CreateProcess use it to
+ * run .cmd/.bat files such as az.cmd). No-op elsewhere.
+ */
+export function withTrustedShellEnv(env: NodeJS.ProcessEnv, ctx: ResolveContext = defaultContext()): NodeJS.ProcessEnv {
+    const shell = getTrustedShell(ctx);
+    return shell ? setPinnedEnv(env, 'ComSpec', shell) : env;
+}

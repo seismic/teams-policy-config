@@ -25,6 +25,8 @@ import {
   isTrustedPath,
   notFoundMessage,
   resolveAllTrustedTools,
+  setPinnedEnv,
+  withTrustedShellEnv,
   resolveTrustedTool,
   validateLookupResult,
   type ResolveContext,
@@ -360,6 +362,81 @@ describe('Copilot review 2: PowerShell candidate fallback', () => {
     const prev = 'C:\\Program Files\\PowerShell\\7-preview\\pwsh.exe';
     expect(resolveAllTrustedTools('pwsh', winCtx([p7, prev]))).toEqual([p7, prev]);
     expect(resolveAllTrustedTools('powershell', winCtx([ps]))).toEqual([ps]);
+  });
+});
+
+describe('Copilot review 3: ComSpec and case-variant env pinning', () => {
+  const origPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  const SHELL = 'C:\\Windows\\System32\\cmd.exe';
+  const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  const az = 'C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd';
+  const savedEnv = { ...process.env };
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', origPlatform);
+    process.env = { ...savedEnv };
+    vi.restoreAllMocks();
+  });
+  const keysLike = (env: NodeJS.ProcessEnv, name: string) => Object.keys(env).filter((k) => k.toLowerCase() === name.toLowerCase());
+
+  it('setPinnedEnv removes every case variant and sets exactly one value', () => {
+    const out = setPinnedEnv({ comspec: 'a', COMSPEC: 'b', ComSpec: 'c', Other: 'x' }, 'ComSpec', SHELL);
+    expect(keysLike(out, 'comspec')).toEqual(['ComSpec']);
+    expect(out.ComSpec).toBe(SHELL);
+    expect(out.Other).toBe('x');
+  });
+
+  it('withTrustedShellEnv pins ComSpec on Windows and is a no-op elsewhere', () => {
+    const win = withTrustedShellEnv({ comspec: 'C:\\evil\\cmd.exe' }, { platform: 'win32', env: {}, exists: () => true });
+    expect(win).toEqual({ ComSpec: SHELL });
+    const posix = { comspec: 'x' };
+    expect(withTrustedShellEnv(posix, { platform: 'linux', env: {}, exists: () => true })).toBe(posix);
+  });
+
+  async function runAsWindows(inherited: Record<string, string>, caller: Record<string, string>) {
+    vi.resetModules();
+    execFileMock.mockReset();
+    vi.spyOn(fs, 'existsSync').mockImplementation((p) => [ps, az].includes(String(p)));
+    execFileMock.mockImplementation(async (file: string) => (/where\.exe$/i.test(file) ? { stdout: '', stderr: '' } : { stdout: 'ok', stderr: '' }));
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    process.env = { SystemRoot: 'C:\\Windows', Path: 'C:\\Windows\\System32', ...inherited } as NodeJS.ProcessEnv;
+    const os2 = await import('../util/os-util');
+    await os2.runPowerShell('x', undefined, undefined, { env: caller });
+    return execFileMock.mock.calls.find((c) => c[0] === ps)![2].env as NodeJS.ProcessEnv;
+  }
+
+  it('PowerShell children get ComSpec pinned even with mixed-case inherited AND caller values', async () => {
+    const env = await runAsWindows(
+      { comspec: 'C:\\evil\\inherited.exe', COMSPEC: 'C:\\evil\\inherited2.exe' },
+      { ComSpec: 'C:\\evil\\caller.exe', ComSPEC: 'C:\\evil\\caller2.exe' },
+    );
+    expect(keysLike(env, 'comspec')).toEqual(['ComSpec']);
+    expect(env.ComSpec).toBe(SHELL);
+    expect(Object.values(env).some((v) => String(v).includes('evil'))).toBe(false);
+  });
+
+  it('TPC_AZ_CLI is single-valued and validated despite mixed-case inherited and caller values', async () => {
+    const env = await runAsWindows({ tpc_az_cli: 'C:\\evil\\a.cmd' }, { Tpc_Az_Cli: 'C:\\evil\\b.cmd' });
+    expect(keysLike(env, 'TPC_AZ_CLI')).toEqual(['TPC_AZ_CLI']);
+    expect(env.TPC_AZ_CLI).toBe(az);
+  });
+
+  it('every launcher env (withCommonCliPath) pins ComSpec and has a single PATH on Windows', async () => {
+    vi.resetModules();
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    const os2 = await import('../util/os-util');
+    const env = os2.withCommonCliPath({ comspec: 'C:\\evil\\cmd.exe', Path: 'C:\\Windows\\System32', PATH: 'C:\\Other' } as NodeJS.ProcessEnv);
+    expect(keysLike(env, 'comspec')).toEqual(['ComSpec']);
+    expect(env.ComSpec).toBe(SHELL);
+    expect(keysLike(env, 'path')).toEqual(['PATH']);
+    expect(env.NoDefaultCurrentDirectoryInExePath).toBe('1');
+  });
+
+  it('non-Windows: ComSpec is left alone and PATH is still extended', async () => {
+    vi.resetModules();
+    const os2 = await import('../util/os-util');
+    const env = os2.withCommonCliPath({ PATH: '/usr/bin' } as NodeJS.ProcessEnv);
+    expect(env.ComSpec).toBeUndefined();
+    expect(env.PATH).toContain('/usr/bin');
   });
 });
 
