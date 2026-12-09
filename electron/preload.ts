@@ -7,6 +7,12 @@ interface GrantPolicyPayload {
   groups?: string[];
 }
 
+// The app never accepts file drops. Cancel them so a dropped file cannot navigate the window
+// (MTGINGEST-6028; the main process also blocks the navigation itself).
+for (const type of ['dragover', 'drop'] as const) {
+  window.addEventListener(type, (event) => event.preventDefault(), true);
+}
+
 contextBridge.exposeInMainWorld('electronAPI', {
   setupEnvironment: () => ipcRenderer.invoke('setup-environment'),
   startAzLogin: () => ipcRenderer.invoke('start-az-login'),

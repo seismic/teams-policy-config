@@ -15,7 +15,7 @@ import os from 'node:os';
  *  - Child processes get a pinned trusted cwd, never process.cwd().
  */
 
-export type ToolName = 'powershell' | 'pwsh' | 'winget' | 'choco' | 'az' | 'brew' | 'bash';
+export type ToolName = 'powershell' | 'pwsh' | 'winget' | 'az' | 'brew' | 'bash';
 
 export type ResolveContext = {
     platform: NodeJS.Platform;
@@ -113,7 +113,7 @@ function winRoots(env: NodeJS.ProcessEnv, homedir: string = accountHomedir()) {
 /**
  * Directories whose contents are writable only by administrators/OS, so ANY file
  * inside is acceptable. User-writable or ACL-dependent locations (WindowsApps,
- * ProgramData\\chocolatey, /usr/local/bin, /opt/homebrew/bin, ...) are NOT roots:
+ * /usr/local/bin, /opt/homebrew/bin, ...) are NOT roots:
  * they are trusted only through the exact candidate files in getToolCandidates.
  */
 export function getTrustedRoots(ctx: ResolveContext = defaultContext()): string[] {
@@ -124,7 +124,7 @@ export function getTrustedRoots(ctx: ResolveContext = defaultContext()): string[
     return ['/usr/bin', '/bin'];
 }
 
-const ALL_TOOLS: ToolName[] = ['powershell', 'pwsh', 'winget', 'choco', 'az', 'brew', 'bash'];
+const ALL_TOOLS: ToolName[] = ['powershell', 'pwsh', 'winget', 'az', 'brew', 'bash'];
 
 /**
  * True when `candidate` is an absolute path that is either inside an admin-only
@@ -162,8 +162,6 @@ export function getToolCandidates(tool: ToolName, ctx: ResolveContext = defaultC
                 ];
             case 'winget':
                 return r.localAppData ? [w.join(r.localAppData, 'Microsoft', 'WindowsApps', 'winget.exe')] : [];
-            case 'choco':
-                return [w.join(r.programData, 'chocolatey', 'bin', 'choco.exe')];
             case 'az':
                 return [
                     w.join(r.programFiles, 'Microsoft SDKs', 'Azure', 'CLI2', 'wbin', 'az.cmd'),
@@ -243,7 +241,6 @@ const TOOL_LABEL: Record<ToolName, string> = {
     powershell: 'Windows PowerShell (powershell.exe)',
     pwsh: 'PowerShell 7 (pwsh)',
     winget: 'winget',
-    choco: 'Chocolatey',
     az: 'Azure CLI',
     brew: 'Homebrew',
     bash: 'bash',

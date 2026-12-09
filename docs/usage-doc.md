@@ -34,7 +34,7 @@ A message is shown and the **Install PowerShell** button appears.
 
 | Action | Details |
 |---|---|
-| **Install PowerShell** | Runs the OS-appropriate install command. On macOS, uses Homebrew (`brew install --cask powershell`). On Windows, uses `winget install Microsoft.PowerShell` with Chocolatey as fallback. A confirmation dialog appears before anything is run. You may be prompted for your system password or a UAC approval on Windows. |
+| **Install PowerShell** | Runs the OS-appropriate install command. On macOS, uses Homebrew (`brew install --cask powershell`). On Windows, uses `winget install Microsoft.PowerShell`. A confirmation dialog appears before anything is run. You may be prompted for your system password or a UAC approval on Windows. |
 
 After installation the environment check re-runs automatically. A green success indicator replaces the button when complete.
 

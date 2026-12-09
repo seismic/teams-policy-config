@@ -1,6 +1,6 @@
 # External tool resolution (security)
 
-All external tools (PowerShell, pwsh, winget, choco, Azure CLI, brew, bash) are launched
+All external tools (PowerShell, pwsh, winget, Azure CLI, brew, bash) are launched
 through `electron/util/trusted-exec.ts`. See MTGINGEST-5916 / MTGINGEST-5917.
 
 ## Rules
@@ -8,8 +8,7 @@ through `electron/util/trusted-exec.ts`. See MTGINGEST-5916 / MTGINGEST-5917.
 - Only absolute paths in admin-only roots are accepted (Windows: `C:\Windows\System32`,
   `C:\Program Files`, `C:\Program Files (x86)`; elsewhere `/usr/bin`, `/bin`), plus a short list
   of exact files in locations that are not admin-only (winget alias under
-  `%LOCALAPPDATA%\Microsoft\WindowsApps`, `C:\ProgramData\chocolatey\bin\choco.exe` (only as safe
-  as that folder's ACL), `/usr/local/bin`, `/opt/homebrew/bin`, Linuxbrew).
+  `%LOCALAPPDATA%\Microsoft\WindowsApps`, `/usr/local/bin`, `/opt/homebrew/bin`, Linuxbrew).
 - Roots are fixed. Environment variables such as `ProgramFiles`, `SystemRoot` and `ComSpec` are not
   trusted. The profile directory comes from the OS account database (`os.userInfo().homedir`, not `os.homedir()`, which reads the `USERPROFILE` variable) and must be `C:\Users\<one name>`. The name is allow-listed (`A-Z a-z 0-9 _ . - space`), may not start with a dot or space, may not end in a dot or space, may not contain `~`, and may not be `Public`, `Default`, `Default User` or `All Users` (compared after stripping trailing dots/spaces, since Windows treats `Public.` as `Public`).
 - Child processes run with a pinned cwd (`System32` / `/`), and `cmd.exe` is `C:\Windows\System32\cmd.exe`.

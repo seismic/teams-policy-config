@@ -48,12 +48,12 @@ enum WizardStep {
 
 ## Prerequisites: Two Tiers of Dependencies
 
-Before the wizard can do its work, the admin's machine needs two tiers of tools. Package-manager flow is OS-aware: **winget / Chocolatey on Windows**, **Homebrew on macOS** (see [electron/install-cli.ts](../electron/install-cli.ts)).
+Before the wizard can do its work, the admin's machine needs two tiers of tools. Package-manager flow is OS-aware: **winget on Windows**, **Homebrew on macOS** (see [electron/install-cli.ts](../electron/install-cli.ts)).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────┐
 │  TIER 1: System-level installs                                                 │
-│  Windows: winget / choco        macOS: Homebrew (auto-installed if missing)   │
+│  Windows: winget                macOS: Homebrew (auto-installed if missing)   │
 │                                                                                 │
 │  ├── PowerShell ─────── the shell that runs everything below                   │
 │  │   Check: powershell.exe / pwsh.exe / pwsh -NoProfile -Command "$PSVersion…"│
@@ -127,13 +127,13 @@ The handler calls `validateCliPrerequisites()` in [electron/main.ts](../electron
 - **Function:** `isPowerShellInstalled()` in [electron/util/os-util.ts](../electron/util/os-util.ts)
 - **Command:** `<exe> -NoProfile -Command "$PSVersionTable.PSVersion.ToString()"`. Probe order: `powershell.exe` → `pwsh.exe` → `pwsh` on Windows; `pwsh` → `powershell` on macOS/Linux.
 - **If missing:** Returns `{ success: false, error: 'powershell-missing' | 'prerequisites-missing' }` → UI shows "Install PowerShell" button → renderer calls `system:install-powershell`.
-- **Install:** `winget install --id Microsoft.PowerShell` or `choco install powershell-core -y` on Windows; `brew install --cask powershell` (with tap and formula fallbacks) on macOS — all in [electron/install-cli.ts](../electron/install-cli.ts).
+- **Install:** `winget install --id Microsoft.PowerShell` on Windows; `brew install --cask powershell` (with tap and formula fallbacks) on macOS — all in [electron/install-cli.ts](../electron/install-cli.ts).
 
 **Check Azure CLI:**
 - **Function:** `isAzCliInstalled()` in [electron/util/os-util.ts](../electron/util/os-util.ts)
 - **Command:** `<exe> version`. Probe order: `az.cmd` → `az.exe` → `az` on Windows; `az` → `/opt/homebrew/bin/az` → `/usr/local/bin/az` on macOS/Linux.
 - **If missing:** Returns `{ success: false, error: 'az-missing' | 'prerequisites-missing' }` → UI shows "Install Azure CLI" button → renderer calls `system:install-azure-cli`.
-- **Install:** `winget install --id Microsoft.AzureCLI` or `choco install azure-cli -y` on Windows; `brew install azure-cli` on macOS.
+- **Install:** `winget install --id Microsoft.AzureCLI` on Windows; `brew install azure-cli` on macOS.
 
 If Homebrew itself is missing on macOS, the UI offers `system:install-homebrew`, which runs the official Homebrew installer non-interactively and falls back to opening Terminal via AppleScript when sudo is required.
 
@@ -265,7 +265,7 @@ New-CsApplicationAccessPolicy -Identity "<policyName>" -AppIds "<teamsAppId>" -D
 ```
 
 - `-Identity`: The policy name the admin entered.
-- `-AppIds`: Resolved from the `VITE_APP_ID` environment variable via `getTeamsAppId()` in [electron/commands.ts](../electron/commands.ts) — loaded at process start by [electron/env.ts](../electron/env.ts) from `.env` (dev), the build output's `.env` sidecar, or the packaged app's `resources/` / `process.execPath` directory. If `VITE_APP_ID` is unset, `getTeamsAppId()` throws and the operation fails fast.
+- `-AppIds`: Resolved from the `VITE_APP_ID` environment variable via `getTeamsAppId()` in [electron/commands.ts](../electron/commands.ts) — validated as a GUID by [electron/util/app-config.ts](../electron/util/app-config.ts). Packaged builds use only the value baked into `dist-electron/build-config.json` at build time by `scripts/write-build-config.cjs`; development builds read `VITE_APP_ID` from `.env` via [electron/env.ts](../electron/env.ts). If it is unset or not a GUID, `getTeamsAppId()` throws and the operation fails fast.
 - `-Description`: Hardcoded human-readable description.
 
 This tells Microsoft Teams: *"There is now a policy authorizing this specific app to access meeting data."*
@@ -397,7 +397,7 @@ The six controls below together enforce the assumption. They are defined as name
 | 1 | `sandbox: true` | `BrowserWindow` `webPreferences` | Renderer process runs in the OS sandbox — Node.js built-ins are unreachable even if the preload bridge is bypassed |
 | 2 | `contextIsolation: true` | `BrowserWindow` `webPreferences` | Renderer JS context is isolated from the preload context — `window` cannot reach `ipcRenderer` directly |
 | 3 | `nodeIntegration: false` | `BrowserWindow` `webPreferences` | Belt-and-suspenders: Node APIs are not injected into the renderer even without `contextIsolation` |
-| 4 | `will-navigate` handler | `webContents.on('will-navigate', …)` | Any renderer-initiated navigation to a non-local URL is cancelled before the request leaves the process; uses `isLocalUrl()` from [electron/util/url.ts](../electron/util/url.ts) |
+| 4 | Navigation allowlist + IPC sender check | `will-navigate`, `will-redirect`, `will-frame-navigate`; `handleTrusted()` in `main.ts` | Only the exact bundled entry file (and, unpackaged, the dev-server origin) may load; every other URL, including any other local `file://` page, is cancelled. Every IPC handler rejects senders that are not the top-level frame showing that page. Rule: `createNavigationGuard()` / `isTrustedSender()` in [electron/util/navigation-guard.ts](../electron/util/navigation-guard.ts) |
 | 5 | `setWindowOpenHandler` | `webContents.setWindowOpenHandler(…)` | `window.open()` and `target="_blank"` links are denied in-process; `https://` links are forwarded to the system browser via `shell.openExternal` |
 | 6 | Content-Security-Policy | `session.webRequest.onHeadersReceived` (dev) and `<meta http-equiv="Content-Security-Policy">` in `index.html` (prod) | Prevents inline script injection and restricts `script-src` to `'self'`; `object-src 'none'` blocks plugins; `form-action 'none'` blocks cross-origin form posts |
 
@@ -422,7 +422,7 @@ Validation logic lives in [electron/util/validate.ts](../electron/util/validate.
 | Test group | What is asserted |
 |---|---|
 | Controls 1–3 (`SECURE_WEB_PREFERENCES`) | `sandbox`, `contextIsolation`, `nodeIntegration` have the exact required values |
-| Control 4 (`isLocalUrl`) | Allowed: `file://`, `http/https://localhost`. Blocked: all external origins, `data:`, `javascript:`, `blob:`, malformed URLs |
+| Control 4 (`createNavigationGuard`, `isTrustedSender`) | Allowed: the exact entry file; dev only: the exact dev-server origin. Blocked: every other `file://` path (traversal, query strings, UNC hosts), external origins, `data:`, `javascript:`, `blob:`, malformed URLs; IPC from subframes or other pages |
 | Control 5 (`setWindowOpenHandler`) | No unit test possible without a live `BrowserWindow`; enforced by the code-review contract in `window.ts` |
 | Control 6 (`DEV_CSP` / `PROD_CSP`) | Required directives present (`object-src 'none'`, `script-src 'self'`, `base-uri 'self'`, `form-action 'none'`, no `unsafe-eval`); `PROD_CSP` constant verified to match the `index.html` meta tag byte-for-byte |
 | IPC validators | `isValidPolicyName`, `isValidGuid`, `isValidSearchText`, `isValidEmail`, `EMAIL_BATCH_LIMIT` — boundary and injection cases |
@@ -452,8 +452,8 @@ If the prerequisite check in Step 1 reports a missing tool, the UI shows an "Ins
 
 | IPC channel | Backend function | Platforms |
 |---|---|---|
-| `system:install-powershell` | `installPowerShell()` | Windows (winget/choco), macOS (brew cask → tap → formula) |
-| `system:install-azure-cli`  | `installAzureCli()`   | Windows (winget/choco), macOS (brew) |
+| `system:install-powershell` | `installPowerShell()` | Windows (winget), macOS (brew cask → tap → formula) |
+| `system:install-azure-cli`  | `installAzureCli()`   | Windows (winget), macOS (brew) |
 | `system:install-homebrew`   | `installHomebrew()`   | macOS only — bootstraps Homebrew non-interactively; falls back to opening Terminal when sudo is needed |
 
 ### IPC channel reference
@@ -503,11 +503,11 @@ The renderer-facing names (`setupEnvironment`, `searchUsers`, `openLogsFolder`, 
 | [electron/main.ts](../electron/main.ts) | All IPC handlers — routes UI actions to backend functions; owns session logger and settings store |
 | [electron/preload.ts](../electron/preload.ts) | Exposes `window.electronAPI` to the renderer via `contextBridge` |
 | [electron/window.ts](../electron/window.ts) | Electron BrowserWindow creation |
-| [electron/env.ts](../electron/env.ts) | Loads `.env` (incl. `VITE_APP_ID`) into `process.env` — checks dev, build-output, packaged, and execPath locations |
+| [electron/env.ts](../electron/env.ts) | Loads the project `.env` into `process.env` for development builds only; packaged builds never read a runtime `.env` |
 | [electron/teams-setup.ts](../electron/teams-setup.ts) | Orchestrator — `runPreLoginPowerShellTasks()` and `grantAccessPolicy()` |
 | [electron/azure.ts](../electron/azure.ts) | Azure device-code login via Azure CLI (`runAzLogin()`) |
 | [electron/commands.ts](../electron/commands.ts) | PowerShell + Azure CLI commands — policy CRUD via MicrosoftTeams module, user/group search via `az ad user/group list` |
-| [electron/install-cli.ts](../electron/install-cli.ts) | System-level install logic for PowerShell, Azure CLI, and Homebrew (winget / choco / brew) |
+| [electron/install-cli.ts](../electron/install-cli.ts) | System-level install logic for PowerShell, Azure CLI, and Homebrew (winget / brew) |
 | [electron/util/os-util.ts](../electron/util/os-util.ts) | Core utilities — `runPowerShell()`, `installRequiredPowerShellModules()`, CLI detection, PATH extension |
 | [electron/util/powershell.ts](../electron/util/powershell.ts) | Live-output PowerShell runner (used by Azure CLI login for streaming device-code output) |
 | [electron/util/logger/enterprise-logger.ts](../electron/util/logger/enterprise-logger.ts) | Session-based file logger — writes `log.txt` and `result.txt` under `userData/logs/<date>/<time>/` |

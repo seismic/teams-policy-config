@@ -223,22 +223,10 @@ PowerShell:
 winget install --id Microsoft.PowerShell --source winget --accept-source-agreements --accept-package-agreements
 ```
 
-Fallback:
-
-```bash
-choco install powershell-core -y
-```
-
 Azure CLI:
 
 ```bash
 winget install --id Microsoft.AzureCLI --source winget --accept-source-agreements --accept-package-agreements
-```
-
-Fallback:
-
-```bash
-choco install azure-cli -y
 ```
 
 ### macOS
