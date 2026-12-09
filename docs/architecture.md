@@ -48,12 +48,12 @@ enum WizardStep {
 
 ## Prerequisites: Two Tiers of Dependencies
 
-Before the wizard can do its work, the admin's machine needs two tiers of tools. Package-manager flow is OS-aware: **winget / Chocolatey on Windows**, **Homebrew on macOS** (see [electron/install-cli.ts](../electron/install-cli.ts)).
+Before the wizard can do its work, the admin's machine needs two tiers of tools. Package-manager flow is OS-aware: **winget on Windows**, **Homebrew on macOS** (see [electron/install-cli.ts](../electron/install-cli.ts)).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────┐
 │  TIER 1: System-level installs                                                 │
-│  Windows: winget / choco        macOS: Homebrew (auto-installed if missing)   │
+│  Windows: winget                macOS: Homebrew (auto-installed if missing)   │
 │                                                                                 │
 │  ├── PowerShell ─────── the shell that runs everything below                   │
 │  │   Check: powershell.exe / pwsh.exe / pwsh -NoProfile -Command "$PSVersion…"│
@@ -127,13 +127,13 @@ The handler calls `validateCliPrerequisites()` in [electron/main.ts](../electron
 - **Function:** `isPowerShellInstalled()` in [electron/util/os-util.ts](../electron/util/os-util.ts)
 - **Command:** `<exe> -NoProfile -Command "$PSVersionTable.PSVersion.ToString()"`. Probe order: `powershell.exe` → `pwsh.exe` → `pwsh` on Windows; `pwsh` → `powershell` on macOS/Linux.
 - **If missing:** Returns `{ success: false, error: 'powershell-missing' | 'prerequisites-missing' }` → UI shows "Install PowerShell" button → renderer calls `system:install-powershell`.
-- **Install:** `winget install --id Microsoft.PowerShell` or `choco install powershell-core -y` on Windows; `brew install --cask powershell` (with tap and formula fallbacks) on macOS — all in [electron/install-cli.ts](../electron/install-cli.ts).
+- **Install:** `winget install --id Microsoft.PowerShell` on Windows; `brew install --cask powershell` (with tap and formula fallbacks) on macOS — all in [electron/install-cli.ts](../electron/install-cli.ts).
 
 **Check Azure CLI:**
 - **Function:** `isAzCliInstalled()` in [electron/util/os-util.ts](../electron/util/os-util.ts)
 - **Command:** `<exe> version`. Probe order: `az.cmd` → `az.exe` → `az` on Windows; `az` → `/opt/homebrew/bin/az` → `/usr/local/bin/az` on macOS/Linux.
 - **If missing:** Returns `{ success: false, error: 'az-missing' | 'prerequisites-missing' }` → UI shows "Install Azure CLI" button → renderer calls `system:install-azure-cli`.
-- **Install:** `winget install --id Microsoft.AzureCLI` or `choco install azure-cli -y` on Windows; `brew install azure-cli` on macOS.
+- **Install:** `winget install --id Microsoft.AzureCLI` on Windows; `brew install azure-cli` on macOS.
 
 If Homebrew itself is missing on macOS, the UI offers `system:install-homebrew`, which runs the official Homebrew installer non-interactively and falls back to opening Terminal via AppleScript when sudo is required.
 
@@ -452,8 +452,8 @@ If the prerequisite check in Step 1 reports a missing tool, the UI shows an "Ins
 
 | IPC channel | Backend function | Platforms |
 |---|---|---|
-| `system:install-powershell` | `installPowerShell()` | Windows (winget/choco), macOS (brew cask → tap → formula) |
-| `system:install-azure-cli`  | `installAzureCli()`   | Windows (winget/choco), macOS (brew) |
+| `system:install-powershell` | `installPowerShell()` | Windows (winget), macOS (brew cask → tap → formula) |
+| `system:install-azure-cli`  | `installAzureCli()`   | Windows (winget), macOS (brew) |
 | `system:install-homebrew`   | `installHomebrew()`   | macOS only — bootstraps Homebrew non-interactively; falls back to opening Terminal when sudo is needed |
 
 ### IPC channel reference
@@ -507,7 +507,7 @@ The renderer-facing names (`setupEnvironment`, `searchUsers`, `openLogsFolder`, 
 | [electron/teams-setup.ts](../electron/teams-setup.ts) | Orchestrator — `runPreLoginPowerShellTasks()` and `grantAccessPolicy()` |
 | [electron/azure.ts](../electron/azure.ts) | Azure device-code login via Azure CLI (`runAzLogin()`) |
 | [electron/commands.ts](../electron/commands.ts) | PowerShell + Azure CLI commands — policy CRUD via MicrosoftTeams module, user/group search via `az ad user/group list` |
-| [electron/install-cli.ts](../electron/install-cli.ts) | System-level install logic for PowerShell, Azure CLI, and Homebrew (winget / choco / brew) |
+| [electron/install-cli.ts](../electron/install-cli.ts) | System-level install logic for PowerShell, Azure CLI, and Homebrew (winget / brew) |
 | [electron/util/os-util.ts](../electron/util/os-util.ts) | Core utilities — `runPowerShell()`, `installRequiredPowerShellModules()`, CLI detection, PATH extension |
 | [electron/util/powershell.ts](../electron/util/powershell.ts) | Live-output PowerShell runner (used by Azure CLI login for streaming device-code output) |
 | [electron/util/logger/enterprise-logger.ts](../electron/util/logger/enterprise-logger.ts) | Session-based file logger — writes `log.txt` and `result.txt` under `userData/logs/<date>/<time>/` |

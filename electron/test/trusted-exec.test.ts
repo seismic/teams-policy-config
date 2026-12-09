@@ -1,6 +1,6 @@
 /**
  * Regression tests for MTGINGEST-5916 (untrusted Azure CLI resolution via cwd)
- * and MTGINGEST-5917 (binary hijacking of PowerShell / winget / choco).
+ * and MTGINGEST-5917 (binary hijacking of PowerShell / winget).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -51,11 +51,11 @@ const LAUNCH_DIR = 'C:\\Users\\u\\Downloads\\evil';
 
 describe('isTrustedPath (Windows)', () => {
   const ctx = winCtx([]);
-  it.each(['az.exe', 'az.cmd', 'az.bat', 'powershell.exe', 'winget.exe', 'choco.exe'])(
+  it.each(['az.exe', 'az.cmd', 'az.bat', 'powershell.exe', 'winget.exe'])(
     'rejects bare name %s',
     (n) => expect(isTrustedPath(n, ctx)).toBe(false),
   );
-  it.each(['az.exe', 'az.cmd', 'az.bat', 'powershell.exe', 'pwsh.exe', 'winget.exe', 'choco.exe'])(
+  it.each(['az.exe', 'az.cmd', 'az.bat', 'powershell.exe', 'pwsh.exe', 'winget.exe'])(
     'rejects %s planted in the launch directory',
     (n) => expect(isTrustedPath(`${LAUNCH_DIR}\\${n}`, ctx)).toBe(false),
   );
@@ -73,15 +73,15 @@ describe('resolveTrustedTool (Windows)', () => {
   it('returns absolute system paths for genuine binaries', () => {
     const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
     const winget = 'C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps\\winget.exe';
-    const choco = 'C:\\ProgramData\\chocolatey\\bin\\choco.exe';
-    const ctx = winCtx([ps, winget, choco]);
+    const ctx = winCtx([ps, winget]);
     expect(resolveTrustedTool('powershell', ctx)).toBe(ps);
     expect(resolveTrustedTool('winget', ctx)).toBe(winget);
-    expect(resolveTrustedTool('choco', ctx)).toBe(choco);
+    // Chocolatey is intentionally unsupported: C:\ProgramData is creatable by standard users.
+    expect(isTrustedPath('C:\\ProgramData\\chocolatey\\bin\\choco.exe', ctx)).toBe(false);
   });
   it('ignores binaries planted in cwd (they are never candidates)', () => {
-    const ctx = winCtx(['powershell.exe', 'winget.exe', 'choco.exe', 'az.cmd'].map((n) => `${LAUNCH_DIR}\\${n}`));
-    for (const t of ['powershell', 'pwsh', 'winget', 'choco', 'az'] as const) {
+    const ctx = winCtx(['powershell.exe', 'winget.exe', 'az.cmd'].map((n) => `${LAUNCH_DIR}\\${n}`));
+    for (const t of ['powershell', 'pwsh', 'winget', 'az'] as const) {
       expect(resolveTrustedTool(t, ctx)).toBeNull();
     }
   });
@@ -500,7 +500,7 @@ describe('cmd.exe metacharacters and error text', () => {
 
 describe('user-writable locations only trusted as exact candidates', () => {
   const ctx = winCtx([]);
-  it('accepts exact winget alias / choco candidates but not other files in those folders', () => {
+  it('accepts the exact winget alias but not other files in that folder; chocolatey is not trusted', () => {
     expect(isTrustedPath('C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps\\winget.exe', ctx)).toBe(true);
     expect(isTrustedPath('C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps\\az.exe', ctx)).toBe(false);
     expect(isTrustedPath('C:\\ProgramData\\chocolatey\\bin\\az.cmd', ctx)).toBe(false);

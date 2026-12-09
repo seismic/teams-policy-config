@@ -378,7 +378,7 @@ export default function App() {
 
         setMessage('Azure CLI install failed: ' + (retryResult.stderr || retryResult.error || 'Unknown error'));
       } else if (result.error === 'package-manager-missing') {
-        setMessage(result.stderr || 'No supported package manager found. Install winget or Chocolatey and try again.');
+        setMessage(result.stderr || 'No supported package manager found. Install winget (App Installer from the Microsoft Store) and try again.');
       } else {
         setMessage('Azure CLI install failed: ' + (result.stderr || result.error || 'Unknown error'));
       }
@@ -453,7 +453,7 @@ export default function App() {
 
         setMessage('Install failed: ' + (retryResult.stderr || retryResult.error || 'Unknown error'));
       } else if (result.error === 'package-manager-missing') {
-        setMessage(result.stderr || 'No supported package manager found. Install winget or Chocolatey and try again.');
+        setMessage(result.stderr || 'No supported package manager found. Install winget (App Installer from the Microsoft Store) and try again.');
       } else {
         setMessage('Install failed: ' + (result.stderr || result.error || 'Unknown error'));
       }

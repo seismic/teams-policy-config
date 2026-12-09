@@ -398,7 +398,7 @@ ipcMain.handle('grant-policy', async (_event, data) => {
 
 /**
  * Handles PowerShell installation using OS-specific package manager flows.
- * Supports Homebrew on macOS and winget/Chocolatey on Windows.
+ * Supports Homebrew on macOS and winget on Windows.
  */
 ipcMain.handle('system:install-powershell', async (_event) => {
   const log = createProgressLogger(_event.sender);
@@ -419,7 +419,7 @@ ipcMain.handle('system:install-powershell', async (_event) => {
 
 /**
  * Handles Azure CLI installation using OS-specific package manager flows.
- * Supports Homebrew on macOS and winget/Chocolatey on Windows.
+ * Supports Homebrew on macOS and winget on Windows.
  */
 ipcMain.handle('system:install-azure-cli', async (_event) => {
   const log = createProgressLogger(_event.sender);

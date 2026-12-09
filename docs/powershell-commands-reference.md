@@ -542,9 +542,6 @@ These commands are invoked by `installPowerShell()` and `installAzureCli()` in `
 ```bash
 # Primary (winget)
 winget install --id Microsoft.PowerShell --source winget --accept-source-agreements --accept-package-agreements
-
-# Fallback (Chocolatey)
-choco install powershell-core -y
 ```
 
 ### Windows — Azure CLI
@@ -552,9 +549,6 @@ choco install powershell-core -y
 ```bash
 # Primary (winget)
 winget install --id Microsoft.AzureCLI --source winget --accept-source-agreements --accept-package-agreements
-
-# Fallback (Chocolatey)
-choco install azure-cli -y
 ```
 
 ### macOS — PowerShell (via Homebrew, tried in order)
@@ -611,6 +605,5 @@ osascript \
 | 18 | `az ad user show --id` | Azure CLI | Resolve a single user by email / UPN |
 | 19 | `az ad group list` | Azure CLI | List / search Azure AD groups |
 | 20 | `winget install` | Windows | Install PowerShell / Azure CLI on Windows |
-| 21 | `choco install` | Windows | Fallback install on Windows (Chocolatey) |
-| 22 | `brew install` | macOS | Install PowerShell / Azure CLI on macOS |
-| 23 | `osascript` | macOS | Open Terminal for interactive Homebrew install |
+| 21 | `brew install` | macOS | Install PowerShell / Azure CLI on macOS |
+| 22 | `osascript` | macOS | Open Terminal for interactive Homebrew install |

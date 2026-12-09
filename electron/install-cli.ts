@@ -70,34 +70,11 @@ async function installPowerShellOnWindows(log: ProgressLogger): Promise<Record<s
 		}
 	}
 
-	const chocoAvailable = await isCommandAvailable('choco', ['--version']);
-	if (chocoAvailable) {
-		try {
-			const { stdout } = await execTrusted('choco', ['install', 'powershell-core', '-y'], {
-				cwd: getSafeCwd(),
-				env: withCommonCliPath()
-			});
-			log('PowerShell installation completed successfully.');
-			return {
-				success: true,
-				stdout,
-				method: 'choco'
-			};
-		} catch (error) {
-			const err = error as NodeJS.ErrnoException & { stderr?: string; stdout?: string };
-			return {
-				success: false,
-				error: 'install-failed',
-				stderr: (err.stderr ?? '').trim() || (err.stdout ?? '').trim() || err.message || 'Chocolatey install failed'
-			};
-		}
-	}
-
 	return {
 		success: false,
 		error: 'package-manager-missing',
 		stderr:
-			'No supported package manager found. Install App Installer (winget) from Microsoft Store or install Chocolatey, then retry.'
+			'No supported package manager found. Install App Installer (winget) from the Microsoft Store, then retry.'
 	};
 }
 
@@ -136,33 +113,11 @@ async function installAzureCliOnWindows(log: ProgressLogger): Promise<Record<str
 		}
 	}
 
-	const chocoAvailable = await isCommandAvailable('choco', ['--version']);
-	if (chocoAvailable) {
-		try {
-			const { stdout } = await execTrusted('choco', ['install', 'azure-cli', '-y'], {
-				cwd: getSafeCwd(),
-				env: withCommonCliPath()
-			});
-			return {
-				success: true,
-				stdout,
-				method: 'choco'
-			};
-		} catch (error) {
-			const err = error as NodeJS.ErrnoException & { stderr?: string; stdout?: string };
-			return {
-				success: false,
-				error: 'install-failed',
-				stderr: (err.stderr ?? '').trim() || (err.stdout ?? '').trim() || err.message || 'Chocolatey install failed'
-			};
-		}
-	}
-
 	return {
 		success: false,
 		error: 'package-manager-missing',
 		stderr:
-			'No supported package manager found. Install App Installer (winget) from Microsoft Store or install Chocolatey, then retry.'
+			'No supported package manager found. Install App Installer (winget) from the Microsoft Store, then retry.'
 	};
 }
 
