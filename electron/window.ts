@@ -1,12 +1,32 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, nativeImage, session, shell } from 'electron';
-import { isLocalUrl } from './util/url';
+import { app, BrowserWindow, IpcMainInvokeEvent, nativeImage, session, shell } from 'electron';
+import { pathToFileURL } from 'node:url';
 import { resolveDevServerUrl } from './util/app-config';
+import { createNavigationGuard, isTrustedSender, NavigationGuard } from './util/navigation-guard';
 import { DEV_CSP } from './util/security-constants';
 import { buildSecureWebPreferences, resolveNewWindowAction } from './util/window-security';
 
 const APP_DISPLAY_NAME = 'Teams Policy Config';
+
+// Exact-path navigation allowlist, created together with the window (MTGINGEST-6028).
+let navigationGuard: NavigationGuard | undefined;
+
+/**
+ * True only when an IPC invoke comes from the top-level frame of a window that is
+ * showing the app's own entry page (or, in dev, the dev server origin).
+ * Every ipcMain handler is wrapped with this in main.ts.
+ */
+export function isTrustedIpcSender(event: IpcMainInvokeEvent): boolean {
+	if (!navigationGuard) {
+		return false;
+	}
+	const frame = event.senderFrame;
+	return isTrustedSender(
+		{ frameUrl: frame?.url, isMainFrame: !!frame && frame === event.sender.mainFrame },
+		navigationGuard
+	);
+}
 
 
 function applyMacDockIconSafely(): void {
@@ -86,10 +106,13 @@ function resolveAppIconPath(): string | undefined {
  *                             into the renderer even without contextIsolation.
  *                             (1–3 are applied via buildSecureWebPreferences() from
  *                             ./util/window-security — unit-tested in the suite below.)
- *  4. will-navigate handler  — any renderer-initiated navigation to a non-local URL
- *                             is cancelled before the request leaves the process.
- *                             Uses isLocalUrl() from ./util/url — the same function
- *                             that is covered by the security-controls test suite.
+ *  4. Navigation allowlist   — will-navigate, will-redirect and will-frame-navigate
+ *                             cancel every navigation except the exact bundled entry
+ *                             file (and the dev-server origin when unpackaged), so a
+ *                             dropped / linked local HTML file never gets the IPC
+ *                             bridge. Rule: createNavigationGuard() in
+ *                             ./util/navigation-guard (unit-tested). IPC handlers also
+ *                             verify their sender (see isTrustedIpcSender above).
  *  5. setWindowOpenHandler   — window.open() and target="_blank" links are denied
  *                             in-process; https:// links are forwarded to the system
  *                             browser via shell.openExternal instead. Decision logic
@@ -137,12 +160,23 @@ export function createWindow(): void {
 	win.maximize();
 	win.setTitle(APP_DISPLAY_NAME);
 
-	// Block navigation away from local content (prevents renderer-initiated redirects to external origins)
-	win.webContents.on('will-navigate', (event, url) => {
-		if (!isLocalUrl(url)) {
+	// Only the exact entry page (or the dev server origin) may ever be loaded in this window.
+	const guard = createNavigationGuard({
+		entryFileUrl: pathToFileURL(path.join(__dirname, '../dist/index.html')).toString(),
+		devServerUrl,
+		caseInsensitivePaths: process.platform === 'win32' || process.platform === 'darwin',
+	});
+	navigationGuard = guard;
+	const blockUnlessAllowed = (event: { preventDefault: () => void }, url: string): void => {
+		if (!guard.isAllowedUrl(url)) {
 			event.preventDefault();
 		}
-	});
+	};
+	win.webContents.on('will-navigate', (event, url) => blockUnlessAllowed(event, url));
+	win.webContents.on('will-redirect', (event, url) => blockUnlessAllowed(event, url));
+	win.webContents.on('will-frame-navigate', (event) => blockUnlessAllowed(event, event.url));
+	// The app embeds no <webview>; never allow one to be attached.
+	win.webContents.on('will-attach-webview', (event) => event.preventDefault());
 
 	// Deny all new-window creation; open https:// links in the system browser instead.
 	// Decision logic lives in resolveNewWindowAction() (unit-tested in security-controls.test.ts).

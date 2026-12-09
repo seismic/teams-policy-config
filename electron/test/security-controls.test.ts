@@ -6,7 +6,8 @@
  *   Controls 1–3. SECURE_WEB_PREFERENCES + buildSecureWebPreferences() — the
  *                  hardened sandbox flags (sandbox/contextIsolation/nodeIntegration)
  *                  and the webPreferences object actually wired into the BrowserWindow.
- *   Control  4.   isLocalUrl() — logic behind the will-navigate guard
+ *   Control  4.   createNavigationGuard() / isTrustedSender() — exact-path navigation
+ *                  allowlist (will-navigate / will-redirect / will-frame-navigate) and IPC sender check
  *   Control  5.   resolveNewWindowAction() — the setWindowOpenHandler decision:
  *                  deny every new window; forward only https:// to the system browser.
  *   Control  6.   DEV_CSP / PROD_CSP — CSP directive completeness;
@@ -19,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEV_CSP, PROD_CSP, SECURE_WEB_PREFERENCES } from '../util/security-constants';
-import { isLocalUrl } from '../util/url';
+import { createNavigationGuard, isTrustedSender } from '../util/navigation-guard';
 import { buildSecureWebPreferences, resolveNewWindowAction } from '../util/window-security';
 import {
   EMAIL_BATCH_LIMIT,
@@ -136,64 +137,91 @@ describe('PROD_CSP — Content-Security-Policy for production file:// loads', ()
 });
 
 // ---------------------------------------------------------------------------
-// Control 4 — will-navigate guard: isLocalUrl()
+// Control 4 — navigation allowlist + IPC sender check (MTGINGEST-6028)
 // (Control 5 — setWindowOpenHandler — is tested separately via
 //  resolveNewWindowAction() further below.)
 // ---------------------------------------------------------------------------
-describe('isLocalUrl — navigation guard (will-navigate + setWindowOpenHandler)', () => {
-  describe('allowed: local origins only', () => {
-    it('allows file:// (production bundle)', () => {
-      expect(isLocalUrl('file:///Users/foo/app/dist/index.html')).toBe(true);
-    });
+describe('createNavigationGuard — exact-path allowlist', () => {
+  const entry = 'file:///C:/Program%20Files/App/resources/app.asar/dist/index.html';
+  const prod = createNavigationGuard({ entryFileUrl: entry, caseInsensitivePaths: true });
+  const dev = createNavigationGuard({ entryFileUrl: entry, devServerUrl: 'http://localhost:5173/' });
 
-    it('allows http://localhost (Vite dev server)', () => {
-      expect(isLocalUrl('http://localhost:5173')).toBe(true);
-      expect(isLocalUrl('http://localhost:5173/some/path?q=1')).toBe(true);
+  describe('allowed', () => {
+    it('allows the exact bundled entry file (hash changes are fine)', () => {
+      expect(prod.isAllowedUrl(entry)).toBe(true);
+      expect(prod.isAllowedUrl(`${entry}#/step/2`)).toBe(true);
     });
-
-    it('allows https://localhost', () => {
-      expect(isLocalUrl('https://localhost')).toBe(true);
+    it('compares paths case-insensitively when configured', () => {
+      expect(prod.isAllowedUrl(entry.replace('dist/index.html', 'DIST/Index.html'))).toBe(true);
+    });
+    it('dev only: allows the exact dev server origin', () => {
+      expect(dev.isAllowedUrl('http://localhost:5173/')).toBe(true);
+      expect(dev.isAllowedUrl('http://localhost:5173/src/main.tsx?t=1')).toBe(true);
     });
   });
 
-  describe('blocked: external origins', () => {
-    it('blocks http:// to a remote host', () => {
-      expect(isLocalUrl('http://example.com')).toBe(false);
+  describe('blocked', () => {
+    it.each([
+      'file:///C:/Users/u/Downloads/evil.html',
+      'file:///C:/Program%20Files/App/resources/app.asar/dist/other.html',
+      'file:///C:/Program%20Files/App/resources/app.asar/dist/index.html?x=1',
+      'file:///C:/Program%20Files/App/resources/app.asar/dist/../evil.html',
+      'file:///C:/Program%20Files/App/resources/app.asar/dist/%2e%2e/evil.html',
+      'file://attacker-host/share/dist/index.html',
+      'file:///C:/Program%20Files/App/resources/app.asar/dist/index.html/extra',
+    ])('blocks other local files: %s', (url) => {
+      expect(prod.isAllowedUrl(url)).toBe(false);
     });
 
-    it('blocks https:// to a remote host', () => {
-      expect(isLocalUrl('https://docs.seismic.com/some/page')).toBe(false);
+    it('is case-sensitive for paths unless configured otherwise', () => {
+      const strict = createNavigationGuard({ entryFileUrl: entry });
+      expect(strict.isAllowedUrl(entry.replace('index.html', 'INDEX.html'))).toBe(false);
     });
 
-    it('blocks http:// to a host that starts with "localhost" but is not localhost', () => {
-      expect(isLocalUrl('http://localhost.evil.com')).toBe(false);
+    it('blocks localhost when no dev server is configured (packaged)', () => {
+      expect(prod.isAllowedUrl('http://localhost:5173/')).toBe(false);
     });
 
-    it('blocks data: URLs (potential XSS vector)', () => {
-      expect(isLocalUrl('data:text/html,<script>alert(1)</script>')).toBe(false);
-    });
-
-    it('blocks javascript: pseudo-URLs', () => {
-      expect(isLocalUrl('javascript:alert(1)')).toBe(false);
-    });
-
-    it('blocks blob: URLs', () => {
-      expect(isLocalUrl('blob:http://localhost/fake')).toBe(false);
+    it.each([
+      'http://localhost:9999/',
+      'https://localhost:5173/',
+      'http://localhost.evil.com:5173/',
+      'http://user:pw@localhost:5173/',
+      'http://example.com',
+      'https://docs.seismic.com/some/page',
+      'data:text/html,<script>alert(1)</script>',
+      'javascript:alert(1)',
+      'blob:http://localhost:5173/fake',
+      '',
+      'not a url',
+      '   ',
+    ])('blocks (dev): %j', (url) => {
+      expect(dev.isAllowedUrl(url)).toBe(false);
     });
   });
 
-  describe('blocked: invalid / malformed URLs', () => {
-    it('blocks empty string', () => {
-      expect(isLocalUrl('')).toBe(false);
-    });
+  it('rejects a non-file entry URL', () => {
+    expect(() => createNavigationGuard({ entryFileUrl: 'https://example.com/index.html' })).toThrow();
+  });
+});
 
-    it('blocks plain text', () => {
-      expect(isLocalUrl('not a url')).toBe(false);
-    });
+describe('isTrustedSender — IPC sender check', () => {
+  const entry = 'file:///app/dist/index.html';
+  const guard = createNavigationGuard({ entryFileUrl: entry });
 
-    it('blocks a URL with only whitespace', () => {
-      expect(isLocalUrl('   ')).toBe(false);
-    });
+  it('trusts the top-level frame showing the entry page', () => {
+    expect(isTrustedSender({ frameUrl: entry, isMainFrame: true }, guard)).toBe(true);
+  });
+  it('rejects a subframe even on the entry page', () => {
+    expect(isTrustedSender({ frameUrl: entry, isMainFrame: false }, guard)).toBe(false);
+  });
+  it('rejects any other page, including an arbitrary local file', () => {
+    expect(isTrustedSender({ frameUrl: 'file:///C:/Users/u/Desktop/evil.html', isMainFrame: true }, guard)).toBe(false);
+    expect(isTrustedSender({ frameUrl: 'https://evil.example/', isMainFrame: true }, guard)).toBe(false);
+  });
+  it('rejects a missing sender frame URL', () => {
+    expect(isTrustedSender({ frameUrl: undefined, isMainFrame: true }, guard)).toBe(false);
+    expect(isTrustedSender({ frameUrl: '', isMainFrame: true }, guard)).toBe(false);
   });
 });
 

@@ -1,7 +1,7 @@
 import './env';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, IpcMainInvokeEvent, shell } from 'electron';
 import { grantAccessPolicy, runPreLoginPowerShellTasks, SetupResult } from './teams-setup';
 import { createEnterpriseLogger } from './util/logger/enterprise-logger';
 import { installAzureCli, installHomebrew, installPowerShell } from './install-cli';
@@ -14,7 +14,7 @@ import {
   ProgressLogger,
 } from './util/os-util';
 import { runAzLogin } from './azure';
-import { createWindow } from './window';
+import { createWindow, isTrustedIpcSender } from './window';
 
 // Set a custom app name and process title for better identification in system tools and logs.
 const APP_DISPLAY_NAME = 'Teams Policy Config';
@@ -114,7 +114,24 @@ function writeAppSettings(nextSettings: AppSettings): void {
   fs.writeFileSync(settingsPath, JSON.stringify(nextSettings, null, 2), 'utf8');
 }
 
-ipcMain.handle('settings:get-policy-name', async () => {
+/**
+ * Registers an invoke handler that only answers the app's own top-level page
+ * (MTGINGEST-6028): any other sender (an unexpected local file, a subframe, a
+ * navigated-away page) is rejected before the handler runs.
+ */
+function handleTrusted(
+  channel: string,
+  listener: (event: IpcMainInvokeEvent, ...args: any[]) => unknown
+): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedIpcSender(event)) {
+      throw new Error(`Blocked IPC call '${channel}' from an untrusted sender.`);
+    }
+    return listener(event, ...args);
+  });
+}
+
+handleTrusted('settings:get-policy-name', async () => {
   const elog = createAppLogger();
   elog.log('Reading policy name setting...');
   elog.addSummary('Get policy name setting');
@@ -130,7 +147,7 @@ ipcMain.handle('settings:get-policy-name', async () => {
   };
 });
 
-ipcMain.handle('settings:set-policy-name', async (_event, payload: { policyName?: string } | string) => {
+handleTrusted('settings:set-policy-name', async (_event, payload: { policyName?: string } | string) => {
   const elog = createAppLogger();
   elog.log('Setting policy name...');
   elog.addSummary('Set policy name operation started');
@@ -165,7 +182,7 @@ ipcMain.handle('settings:set-policy-name', async (_event, payload: { policyName?
  * Handles the "setup-environment" IPC call from the renderer process.
  * This includes checking prerequisites and installing required PowerShell modules.
  */
-ipcMain.handle('setup-environment', async (_event) => {
+handleTrusted('setup-environment', async (_event) => {
   const log = createProgressLogger(_event.sender);
   // Enterprise logger for file logging
   const elog = createAppLogger();
@@ -201,7 +218,7 @@ ipcMain.handle('setup-environment', async (_event) => {
  * This includes checking prerequisites, installing required PowerShell modules,
  * and performing Azure login.
  */
-ipcMain.handle('start-az-login', async (_event) => {
+handleTrusted('start-az-login', async (_event) => {
   const log = createProgressLogger(_event.sender);
   const elog = createAppLogger();
   elog.log('Starting Azure Login operation.');
@@ -281,7 +298,7 @@ ipcMain.handle('start-az-login', async (_event) => {
  * This includes connecting to Microsoft Teams, verifying/setting up the access policy, and granting it to the specified group.
  * For demonstration, the policy name and group ID are currently hardcoded, but in a real implementation these would be passed from the renderer process based on user input.
  */
-ipcMain.handle('grant-policy', async (_event, data) => {
+handleTrusted('grant-policy', async (_event, data) => {
   const log = createProgressLogger(_event.sender);
   const elog = createAppLogger();
   elog.log('Starting grant policy operation...');
@@ -400,7 +417,7 @@ ipcMain.handle('grant-policy', async (_event, data) => {
  * Handles PowerShell installation using OS-specific package manager flows.
  * Supports Homebrew on macOS and winget on Windows.
  */
-ipcMain.handle('system:install-powershell', async (_event) => {
+handleTrusted('system:install-powershell', async (_event) => {
   const log = createProgressLogger(_event.sender);
   const elog = createAppLogger();
   elog.log('Starting PowerShell installation...');
@@ -421,7 +438,7 @@ ipcMain.handle('system:install-powershell', async (_event) => {
  * Handles Azure CLI installation using OS-specific package manager flows.
  * Supports Homebrew on macOS and winget on Windows.
  */
-ipcMain.handle('system:install-azure-cli', async (_event) => {
+handleTrusted('system:install-azure-cli', async (_event) => {
   const log = createProgressLogger(_event.sender);
   const elog = createAppLogger();
   elog.log('Starting Azure CLI installation...');
@@ -438,7 +455,7 @@ ipcMain.handle('system:install-azure-cli', async (_event) => {
   }
 });
 
-ipcMain.handle('system:install-homebrew', async (_event) => {
+handleTrusted('system:install-homebrew', async (_event) => {
   const log = createProgressLogger(_event.sender);
   const elog = createAppLogger();
   elog.log('Starting Homebrew installation...');
@@ -459,7 +476,7 @@ ipcMain.handle('system:install-homebrew', async (_event) => {
  * IPC endpoint to open the logs folder in the system file explorer.
  * This allows users to easily access log files for troubleshooting.
  */
-ipcMain.handle('shell:open-logs-folder', async () => {
+handleTrusted('shell:open-logs-folder', async () => {
   const logsDir = path.join(app.getPath('userData'), 'logs');
   if (!fs.existsSync(logsDir)) {
     fs.mkdirSync(logsDir, { recursive: true });
@@ -471,7 +488,7 @@ ipcMain.handle('shell:open-logs-folder', async () => {
 /**
  * IPC endpoint to search users by text typed in the Grant Policy step.
  */
-ipcMain.handle('search-users', async (_event, payload: { searchText?: string; page?: number } | string) => {
+handleTrusted('search-users', async (_event, payload: { searchText?: string; page?: number } | string) => {
   const log = createProgressLogger(_event.sender);
   const elog = createAppLogger();
   const searchText = typeof payload === 'string' ? payload : payload?.searchText || '';
@@ -508,7 +525,7 @@ ipcMain.handle('search-users', async (_event, payload: { searchText?: string; pa
 /**
  * IPC endpoint to resolve users by email list (CSV import flow).
  */
-ipcMain.handle('search-users-by-emails', async (_event, payload: { emails?: string[] } | string[]) => {
+handleTrusted('search-users-by-emails', async (_event, payload: { emails?: string[] } | string[]) => {
   const log = createProgressLogger(_event.sender);
   const elog = createAppLogger();
   const emails = Array.isArray(payload)
@@ -553,7 +570,7 @@ ipcMain.handle('search-users-by-emails', async (_event, payload: { emails?: stri
 /**
  * IPC endpoint to search groups by text typed in the Grant Policy step.
  */
-ipcMain.handle('search-groups', async (_event, payload: { searchText?: string; page?: number } | string) => {
+handleTrusted('search-groups', async (_event, payload: { searchText?: string; page?: number } | string) => {
   const log = createProgressLogger(_event.sender);
   const elog = createAppLogger();
   const searchText = typeof payload === 'string' ? payload : payload?.searchText || '';

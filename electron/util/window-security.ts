@@ -4,7 +4,7 @@
  *
  * createWindow() in window.ts wires these in; keeping the decision logic here
  * means the runtime control and the test enforce the same rule — the same
- * pattern already used by ./url (isLocalUrl) and ./security-constants.
+ * pattern already used by ./navigation-guard and ./security-constants.
  *
  * Assumption being enforced: the renderer loads ONLY local content.
  */
