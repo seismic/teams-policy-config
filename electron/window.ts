@@ -164,7 +164,6 @@ export function createWindow(): void {
 	const guard = createNavigationGuard({
 		entryFileUrl: pathToFileURL(path.join(__dirname, '../dist/index.html')).toString(),
 		devServerUrl,
-		caseInsensitivePaths: process.platform === 'win32' || process.platform === 'darwin',
 	});
 	navigationGuard = guard;
 	const blockUnlessAllowed = (event: { preventDefault: () => void }, url: string): void => {

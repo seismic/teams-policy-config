@@ -5,7 +5,9 @@
  * app's own entry page. A blanket "any file:// URL" rule is not enough: a
  * dropped or linked local HTML file would load with the full bridge. This module
  * allows exactly:
- *   - the bundled entry file (exact path; no query string, hash changes allowed)
+ *   - the bundled entry file (exact, case-sensitive path; no query string, hash
+ *     changes allowed). Case is never folded: volumes can be case-sensitive on
+ *     any OS, so a case variant may be a different, attacker-supplied file.
  *   - in unpackaged dev builds only, the exact dev-server origin
  *
  * Pure (no Electron imports) so the same rule is used at runtime and in tests.
@@ -16,8 +18,6 @@ export interface NavigationGuardOptions {
 	entryFileUrl: string;
 	/** Exact dev server URL (unpackaged builds only); its origin is allowed. */
 	devServerUrl?: string;
-	/** Compare file paths case-insensitively (Windows, macOS default volumes). */
-	caseInsensitivePaths?: boolean;
 }
 
 export interface NavigationGuard {
@@ -36,7 +36,6 @@ function filePathOf(u: URL): string | null {
 }
 
 export function createNavigationGuard(options: NavigationGuardOptions): NavigationGuard {
-	const fold = (s: string) => (options.caseInsensitivePaths ? s.toLowerCase() : s);
 	const entryPath = filePathOf(new URL(options.entryFileUrl));
 	if (entryPath === null) {
 		throw new Error('entryFileUrl must be a file:// URL');
@@ -54,7 +53,7 @@ export function createNavigationGuard(options: NavigationGuardOptions): Navigati
 			if (parsed.protocol === 'file:') {
 				const p = filePathOf(parsed);
 				// Reject traversal / encoded separators so only the exact file matches.
-				return p !== null && !p.split(/[\\/]/).includes('..') && fold(p) === fold(entryPath);
+				return p !== null && !p.split(/[\\/]/).includes('..') && p === entryPath;
 			}
 			// blob:/filesystem: URLs report their inner origin, so require a real http(s) scheme.
 			const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';

@@ -143,16 +143,13 @@ describe('PROD_CSP — Content-Security-Policy for production file:// loads', ()
 // ---------------------------------------------------------------------------
 describe('createNavigationGuard — exact-path allowlist', () => {
   const entry = 'file:///C:/Program%20Files/App/resources/app.asar/dist/index.html';
-  const prod = createNavigationGuard({ entryFileUrl: entry, caseInsensitivePaths: true });
+  const prod = createNavigationGuard({ entryFileUrl: entry });
   const dev = createNavigationGuard({ entryFileUrl: entry, devServerUrl: 'http://localhost:5173/' });
 
   describe('allowed', () => {
     it('allows the exact bundled entry file (hash changes are fine)', () => {
       expect(prod.isAllowedUrl(entry)).toBe(true);
       expect(prod.isAllowedUrl(`${entry}#/step/2`)).toBe(true);
-    });
-    it('compares paths case-insensitively when configured', () => {
-      expect(prod.isAllowedUrl(entry.replace('dist/index.html', 'DIST/Index.html'))).toBe(true);
     });
     it('dev only: allows the exact dev server origin', () => {
       expect(dev.isAllowedUrl('http://localhost:5173/')).toBe(true);
@@ -173,9 +170,10 @@ describe('createNavigationGuard — exact-path allowlist', () => {
       expect(prod.isAllowedUrl(url)).toBe(false);
     });
 
-    it('is case-sensitive for paths unless configured otherwise', () => {
-      const strict = createNavigationGuard({ entryFileUrl: entry });
-      expect(strict.isAllowedUrl(entry.replace('index.html', 'INDEX.html'))).toBe(false);
+    it('never folds path case (a case variant can be a different file on case-sensitive volumes)', () => {
+      expect(prod.isAllowedUrl(entry.replace('index.html', 'INDEX.html'))).toBe(false);
+      expect(prod.isAllowedUrl(entry.replace('/dist/', '/DIST/'))).toBe(false);
+      expect(prod.isAllowedUrl(entry.replace('/App/', '/app/'))).toBe(false);
     });
 
     it('blocks localhost when no dev server is configured (packaged)', () => {
