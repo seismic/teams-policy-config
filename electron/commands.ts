@@ -1,5 +1,7 @@
 /// <reference types="node" />
 import './env';
+import { app } from 'electron';
+import { readBakedAppId, resolveAppId } from './util/app-config';
 import { PowerShellCommandResult, ProgressLogger, runPowerShell } from './util/os-util';
 import { assertAzArgText, assertEmail, assertGroupId, assertPolicyName, assertSearchText, psSingleQuote } from './util/validate';
 
@@ -40,14 +42,18 @@ export interface UserAndGroupListResult {
 const AZ_LIST_LIMIT = 10;
 
 function getTeamsAppId(log?: ProgressLogger): string {
-    const appId = process.env.VITE_APP_ID?.trim();
-    if (!appId) {
-        const message = 'VITE_APP_ID is not configured. Set VITE_APP_ID in the .env file.';
-        log?.(message);
-        throw new Error(message);
+    // Packaged builds use only the app ID baked in at build time (MTGINGEST-5919);
+    // it is always validated as a GUID before reaching any PowerShell command.
+    try {
+        return resolveAppId({
+            isPackaged: app.isPackaged,
+            env: process.env.VITE_APP_ID,
+            baked: app.isPackaged ? readBakedAppId() : undefined,
+        });
+    } catch (error) {
+        log?.(error instanceof Error ? error.message : String(error));
+        throw error;
     }
-
-    return appId;
 }
 
 function normalizeUsers(users: User[] | User | null): User[] {

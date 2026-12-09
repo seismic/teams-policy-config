@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, nativeImage, session, shell } from 'electron';
 import { isLocalUrl } from './util/url';
+import { resolveDevServerUrl } from './util/app-config';
 import { DEV_CSP } from './util/security-constants';
 import { buildSecureWebPreferences, resolveNewWindowAction } from './util/window-security';
 
@@ -108,7 +109,8 @@ export function createWindow(): void {
 		applyMacDockIconSafely();
 	}
 
-	const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+	// Packaged builds ignore VITE_DEV_SERVER_URL entirely; dev builds accept localhost only (MTGINGEST-5919).
+	const devServerUrl = resolveDevServerUrl(app.isPackaged, process.env.VITE_DEV_SERVER_URL);
 
 	// Inject CSP for dev-server (localhost) requests only.
 	// Production CSP comes from the <meta> tag in index.html.

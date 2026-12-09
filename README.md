@@ -30,7 +30,11 @@ npm start
    VITE_TECHNICAL_DOCUMENTATION_LINK=https://docs.microsoft.com/en-us/azure/azure-cli-install
 
    ```
-   `VITE_APP_ID` is **mandatory** — the app will not work without it.
+   `VITE_APP_ID` is **mandatory** and must be a GUID — the app will not work without it.
+
+   > **Security note (MTGINGEST-5919):** `VITE_APP_ID` is baked into `dist-electron/build-config.json` at build time
+   > (`scripts/write-build-config.cjs`). Packaged apps never read a runtime `.env` and ignore `VITE_DEV_SERVER_URL`;
+   > `npm run dist*` fails if `VITE_APP_ID` is missing or not a GUID. The `.env` file is only used by development builds.
 
    | Variable | Description | Default |
    |---|---|---|

@@ -11,14 +11,14 @@
     "dev:electron": "wait-on dist-electron/main.js tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .",
     "build": "npm run build:renderer && npm run build:main",
     "build:renderer": "vite build",
-    "build:main": "tsc -p tsconfig.electron.json",
+    "build:main": "tsc -p tsconfig.electron.json && node scripts/write-build-config.cjs",
     "version:patch": "npm version patch --no-git-tag-version",
     "version:minor": "npm version minor --no-git-tag-version",
     "version:major": "npm version major --no-git-tag-version",
     "start": "npm run build && electron .",
-    "dist": "npm run build && electron-builder",
-    "dist:mac": "npm run build && electron-builder --mac",
-    "dist:win": "npm run build && electron-builder --win",
+    "dist": "npm run build && node scripts/write-build-config.cjs --require && electron-builder",
+    "dist:mac": "npm run build && node scripts/write-build-config.cjs --require && electron-builder --mac",
+    "dist:win": "npm run build && node scripts/write-build-config.cjs --require && electron-builder --win",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -55,12 +55,6 @@
       "dist/**/*",
       "node_modules/**/*",
       "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": ".env",
-        "to": ".env"
-      }
     ],
     "mac": {
       "icon": "build/icon.icns",

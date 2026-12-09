@@ -17,14 +17,18 @@ function stripWrappingQuotes(value: string): string {
 }
 
 function loadProjectEnvFile(fileName: string = '.env'): void {
+    // Packaged builds never read a runtime .env: configuration is baked in at build
+    // time (see util/app-config.ts), so a file in a user-writable location cannot
+    // override it (MTGINGEST-5919).
+    if (app.isPackaged) {
+        return;
+    }
+
     // Only trusted, non-user-writable locations are read. The current working directory and
     // the directory next to the executable are attacker-influenced, so they are never used
     // (MTGINGEST-5919).
-    const candidatePaths = app.isPackaged
-        // Packaged app resources (electron-builder extraResources).
-        ? [path.resolve(process.resourcesPath, fileName)]
-        // Dev build: the project root, relative to the compiled main-process files.
-        : [path.resolve(__dirname, '..', fileName)];
+    // Dev build only: the project root, relative to the compiled main-process files.
+    const candidatePaths = [path.resolve(__dirname, '..', fileName)];
 
     const envFilePath = candidatePaths.find((candidatePath) => fs.existsSync(candidatePath));
     if (!envFilePath) {
